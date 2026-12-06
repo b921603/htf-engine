@@ -1,7 +1,7 @@
 {
  "protocol": "pit-status/1",
  "family": "htf",
- "updated_at": "2026-12-06T12:35:49Z",
+ "updated_at": "2026-12-06T19:53:27Z",
  "mode": "backlog+specials-split",
  "official_total": 415,
  "official_available": 415,
