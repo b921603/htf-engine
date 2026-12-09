@@ -21,18 +21,18 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 75
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
       - name: enable BBR (counters lossy-path throughput collapse; measured 24x)
         run: |
           sudo modprobe tcp_bbr || true
           sudo sysctl -w net.core.default_qdisc=fq || true
           sudo sysctl -w net.ipv4.tcp_congestion_control=bbr || true
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
       - run: pip install -r requirements.txt
       - name: restore state (done/ledger/rotate_cache/…)
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v5
         with:
           path: state
           key: htf-state-${{ github.run_id }}
@@ -85,9 +85,12 @@ jobs:
           NTFY_PROGRESS_TOPIC: ${{ secrets.NTFY_PROGRESS_TOPIC }}
           HTF_BASE: ${{ github.workspace }}/state
         run: python3 htf_engine.py subsync
+      - name: purge legacy state/audio before cache save
+        if: always()
+        run: rm -rf state/audio
       - name: save state
         if: always()
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@v5
         with:
           path: state
           key: htf-state-${{ github.run_id }}
@@ -119,7 +122,7 @@ jobs:
           msg = {"topic": os.environ["NTFY_TOPIC"], "title": "HTF GA: sync failed",
                  "priority": 4, "tags": ["rotating_light"],
                  "message": ("GitHub Actions sync 失敗（run " + rid + "）。\n" +
-                             "查日誌：https://github.com/b921603/htf-sync/actions/run/" + rid +
+                             "查日誌：https://github.com/b921603/htf-engine/actions/runs/" + rid +
                              "\n常見原因：cookie 過期（同時會發 HTF GA: cookie expired）或上傳鏈路異常。")}
           requests.post("https://ntfy.sh/", data=json.dumps(msg), timeout=20)
           PY

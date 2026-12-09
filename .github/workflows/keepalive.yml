@@ -14,8 +14,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
       - run: pip install requests
@@ -26,7 +26,14 @@ jobs:
           echo "💓 $(date -u '+%F %T') UTC run=${{ github.run_id }}" >> .heartbeat
           tail -n 200 .heartbeat > .heartbeat.tmp && mv .heartbeat.tmp .heartbeat
           git add .heartbeat
-          git diff --cached --quiet || (git commit -m "💓 keepalive [skip ci]" && git push)
+          if ! git diff --cached --quiet; then
+            git commit -m "💓 keepalive [skip ci]"
+            for i in 1 2 3; do
+              git pull --rebase origin main && git push && break
+              git rebase --abort 2>/dev/null || true
+              sleep 5
+            done
+          fi
       - name: ntfy ping
         env:
           EUDIC_COOKIE: ${{ secrets.EUDIC_COOKIE }}

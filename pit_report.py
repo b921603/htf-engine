@@ -14,8 +14,9 @@ BASE = os.environ.get("HTF_BASE", "state")
 RSS = "https://feeds.megaphone.fm/howtofail"   # same feed as engine
 UA = {"User-Agent": "Mozilla/5.0"}
 SPECIAL_RE = re.compile(r"History'?s Greatest Fails|BONUS EPISODE|MID-?SEASON BONUS"
-                        r"|BETWEEN SEASON BONUS|TWIXMAS BONUS|SPECIAL EPISODE|TRAILER",
-                        re.I)
+                        r"|BETWEEN SEASON BONUS|TWIXMAS BONUS|SPECIAL EPISODE|TRAILER"
+                        r"|Introducing |Best Friend Therapy|How To Fail x "
+                        r"|How To Write a Book|How To Date", re.I)
 
 
 def rj(p, d=None):

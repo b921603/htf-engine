@@ -3,3 +3,5 @@ rotstate/
 __pycache__/
 *.mp3
 imgcache/
+*Token*.txt
+.env
