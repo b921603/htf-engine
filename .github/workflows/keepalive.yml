@@ -28,11 +28,16 @@ jobs:
           git add .heartbeat
           if ! git diff --cached --quiet; then
             git commit -m "💓 keepalive [skip ci]"
+            pushed=0
             for i in 1 2 3; do
-              git pull --rebase origin main && git push && break
+              if git pull --rebase origin main && git push; then
+                pushed=1
+                break
+              fi
               git rebase --abort 2>/dev/null || true
               sleep 5
             done
+            [ "$pushed" -eq 1 ]
           fi
       - name: ntfy ping
         env:

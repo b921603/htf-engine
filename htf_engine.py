@@ -237,7 +237,7 @@ def list_articles(cid):
     """title → {id} (both sort orders; the list API has a known -20 offset quirk)."""
     arts = {}
     for sb in (0, 1):
-        for pg in range(24):
+        for pg in range(50):
             r = req("GET", f"{EUDIC}/ting/GetPrivateMedias"
                            f"?sortby={sb}&page={pg}&channelId={cid}", timeout=45)
             if not r.text:
@@ -1025,7 +1025,6 @@ def job_sync(force="", dry=False, newest=False):
     log(f"RSS {len(items)} ｜ done {len(done)} ｜ todo {len(todo)}")
     omap = official_map()
     slugs = None            # podscripts index — lazily fetched (legacy mode only)
-    rc = rj(art_path("rotate_cache.json"), {})
     uploaded = 0
     for e in todo:
         title = e["title"]
@@ -1078,8 +1077,10 @@ def job_sync(force="", dry=False, newest=False):
                     log(f"  【dry】part {i+1}/{len(parts)} {plen}s ｜ "
                         f"lrc={len(lines)}句 ｜ desc={len(desc)}字 ｜ title={full[:60]}")
                     continue
+                with open(pf, "rb") as _pf:
+                    media_bytes = _pf.read()
                 fid = eudic_upload("media", f"{key}_{i+1}.mp3",
-                                   open(pf, "rb").read(), "audio/mpeg")
+                                   media_bytes, "audio/mpeg")
                 if not fid:
                     ok_all = False
                     ledger_append({"ts": time.strftime("%F %T"), "title": title,
@@ -1097,15 +1098,29 @@ def job_sync(force="", dry=False, newest=False):
                         "description": desc[:3000], "mediatype": "0", "intros": "",
                         "istiming": "false", "timing": "", "html": "",
                         "insertImage": "false", "mdChapterId": ""}
+                pat = os.environ.get("GH_PAT", "")
+                sid = None
+                if eudic_slots and pat:
+                    try:
+                        sid = eudic_slots.claim("htf", fid, pat, wait_min=6, ttl=300, log=log)
+                    except Exception:
+                        sid = None
                 okp = False
-                for k in range(6):
-                    r = req("POST", f"{EUDIC}/ting/uploadprivatemedia", data=data,
-                            timeout=90)
-                    if r.status_code == 200 and '"code":200' in (r.text or "").replace(" ", ""):
-                        okp = True
-                        break
-                    log(f"  create try{k}: {r.status_code} {(r.text or '')[:70]}")
-                    time.sleep(20 + 15 * k)
+                try:
+                    for k in range(6):
+                        r = req("POST", f"{EUDIC}/ting/uploadprivatemedia", data=data,
+                                timeout=90)
+                        if r.status_code == 200 and '"code":200' in (r.text or "").replace(" ", ""):
+                            okp = True
+                            break
+                        log(f"  create try{k}: {r.status_code} {(r.text or '')[:70]}")
+                        time.sleep(20 + 15 * k)
+                finally:
+                    if sid and not okp and pat:
+                        try:
+                            eudic_slots.release("htf", sid, pat, log=log)
+                        except Exception:
+                            pass
                 ok_all = ok_all and okp
                 log(f"  ✔ part {i+1}/{len(parts)} create={'OK' if okp else 'FAIL'}")
             if dry:
@@ -1197,7 +1212,6 @@ def job_sync(force="", dry=False, newest=False):
             time.sleep(3)
         finally:
             _cleanup_audio(key, parts)
-    wj(art_path("rotate_cache.json"), rc)
     if uploaded > 0 or os.environ.get("HTF_FORCE_ORDER") == "1":
         enforce_order(main_cid, "main")
         try:

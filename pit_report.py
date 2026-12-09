@@ -10,7 +10,8 @@ main 與 Specials 分列；無 enclosure 的官方 dead link 列為 blocked（�
 import json, os, re, html, time
 import requests
 
-BASE = os.environ.get("HTF_BASE", "state")
+HERE = os.path.dirname(os.path.abspath(__file__))
+BASE = os.environ.get("HTF_BASE", os.path.join(HERE, "state"))
 RSS = "https://feeds.megaphone.fm/howtofail"   # same feed as engine
 UA = {"User-Agent": "Mozilla/5.0"}
 SPECIAL_RE = re.compile(r"History'?s Greatest Fails|BONUS EPISODE|MID-?SEASON BONUS"
@@ -21,7 +22,8 @@ SPECIAL_RE = re.compile(r"History'?s Greatest Fails|BONUS EPISODE|MID-?SEASON BO
 
 def rj(p, d=None):
     try:
-        return json.load(open(p))
+        with open(p, encoding="utf-8") as f:
+            return json.load(f)
     except Exception:
         return d
 
@@ -35,7 +37,7 @@ def main():
             try:
                 import datetime
                 t = datetime.datetime.strptime(v.get("at", ""), "%Y-%m-%d %H:%M:%S")
-                latest_done = max(latest_done, t.timestamp())
+                latest_done = max(latest_done, t.replace(tzinfo=datetime.timezone.utc).timestamp())
             except Exception:
                 pass
     feed = requests.get(RSS, headers=UA, timeout=90)
@@ -64,7 +66,8 @@ def main():
             sub["dead"] += 1                      # 官方無音檔——無法補，不計債
         else:
             sub["missing"].append(html.unescape(t.group(1))[:60])
-    follow_lag_days = round((latest_pub - latest_done) / 86400, 1) if (latest_pub and latest_done) else None
+    follow_lag_days = (round(max(0.0, (latest_pub - latest_done) / 86400), 1)
+                       if (latest_pub and latest_done) else None)
     retired, retired_check = None, "ok"
     if len(rss_guids) < len(done_keys) - 5:
         retired_check = "inconclusive (feed smaller than ledger — guard)"
@@ -98,7 +101,8 @@ def main():
     }
     trail = os.path.join(BASE, "..", "trail")   # 跟隨 BASE——沙盒測試不污染 repo（11-25 教訓）
     os.makedirs(trail, exist_ok=True)
-    json.dump(rep, open(os.path.join(trail, "pit-status.json"), "w"), ensure_ascii=False, indent=1)
+    with open(os.path.join(trail, "pit-status.json"), "w", encoding="utf-8") as f:
+        json.dump(rep, f, ensure_ascii=False, indent=1)
     print(f"pit-status: {done_total}/{total_fixable} completion={rep['completion']} "
           f"missing={rep['true_missing']} dead={subs['main']['dead'] + subs['specials']['dead']} "
           f"retired={rep['retired_count'] if rep['retired_count'] is not None else '?'} "
