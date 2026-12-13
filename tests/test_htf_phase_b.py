@@ -56,15 +56,18 @@ class TestHtfPhaseB(unittest.TestCase):
         seq = [
             _Resp(200, ""),
             _Resp(200, "   "),
+            _Resp(200, "null"),
+            _Resp(200, '{"code": 500, "msg": "waf busy"}'),
             _Resp(200, "not-json"),
             _Resp(503, "busy"),
             _Resp(200, '{"channelList": {"UploadedChannels": []}}'),
         ]
         with mock.patch.object(H, "req", side_effect=seq) as m_req, \
              mock.patch.object(H.time, "sleep"):
-            j = H.req_json("GET", f"{H.EUDIC}/ting/GetPrivateChannels", tries=6)
+            j = H.req_json("GET", f"{H.EUDIC}/ting/GetPrivateChannels",
+                           tries=7, expect_key="channelList")
             self.assertEqual(j["channelList"]["UploadedChannels"], [])
-            self.assertEqual(m_req.call_count, 5)
+            self.assertEqual(m_req.call_count, 7)
 
         with mock.patch.object(H, "req", side_effect=H.AuthError("expired")):
             with self.assertRaises(H.AuthError):

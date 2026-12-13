@@ -135,8 +135,9 @@ def req(method, url, *, data=None, files=None, timeout=60, tries=6, auth_check=T
     raise RuntimeError("unreachable")
 
 
-def req_json(method, url, *, data=None, files=None, timeout=60, tries=6, auth_check=True):
-    """JSON API wrapper over req(): retries empty/whitespace body, JSONDecodeError, or non-200."""
+def req_json(method, url, *, data=None, files=None, timeout=60, tries=6, auth_check=True, expect_key=None):
+    """JSON API wrapper over req(): retries empty/whitespace/null body, JSONDecodeError,
+    missing expected key, or non-200."""
     last_err = None
     for i in range(tries):
         try:
@@ -147,7 +148,12 @@ def req_json(method, url, *, data=None, files=None, timeout=60, tries=6, auth_ch
                 raise RuntimeError(f"HTTP {r.status_code}: {body[:80]}")
             if not body:
                 raise ValueError("empty response body")
-            return json.loads(body)
+            res = json.loads(body)
+            if res is None:
+                raise ValueError("null JSON response")
+            if expect_key and (not isinstance(res, dict) or res.get(expect_key) is None):
+                raise ValueError(f"missing JSON key {expect_key!r}: {body[:80]}")
+            return res
         except AuthError:
             raise
         except Exception as e:
@@ -184,8 +190,8 @@ def eudic_upload(kind, filename, payload, mime):
 
 
 def channel_cid():
-    j = req_json("GET", f"{EUDIC}/ting/GetPrivateChannels", timeout=45)
-    chs = j["channelList"]["UploadedChannels"]
+    j = req_json("GET", f"{EUDIC}/ting/GetPrivateChannels", timeout=45, expect_key="channelList")
+    chs = (j.get("channelList") or {}).get("UploadedChannels") or []
     for c in chs:
         if c.get("ItemType") != 7 and CHANNEL_NAME in html.unescape(c["Name"]):
             return c["Id"]
@@ -202,7 +208,8 @@ def specials_cid():
     """Find (or create once) the specials channel; cached per process."""
     if _SP["cid"]:
         return _SP["cid"]
-    chs = req_json("GET", f"{EUDIC}/ting/GetPrivateChannels", timeout=45)["channelList"]["UploadedChannels"]
+    chs = (req_json("GET", f"{EUDIC}/ting/GetPrivateChannels", timeout=45, expect_key="channelList")
+           .get("channelList") or {}).get("UploadedChannels") or []
     for c in chs:
         if c.get("ItemType") != 7 and html.unescape(c["Name"]) == SPECIALS_NAME:
             _SP["cid"] = c["Id"]
@@ -214,7 +221,8 @@ def specials_cid():
             timeout=45)
     log(f"  specials channel create: {r.status_code} {(r.text or '')[:60]}")
     time.sleep(3)
-    for c in req_json("GET", f"{EUDIC}/ting/GetPrivateChannels", timeout=45)["channelList"]["UploadedChannels"]:
+    for c in ((req_json("GET", f"{EUDIC}/ting/GetPrivateChannels", timeout=45, expect_key="channelList")
+               .get("channelList") or {}).get("UploadedChannels") or []):
         if c.get("ItemType") != 7 and html.unescape(c["Name"]) == SPECIALS_NAME:
             _SP["cid"] = c["Id"]
             return _SP["cid"]
