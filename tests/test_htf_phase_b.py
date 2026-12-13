@@ -128,6 +128,45 @@ class TestHtfPhaseB(unittest.TestCase):
         self.assertNotIn('cron: "33 * * * *"', yml)
         self.assertIn("unittest discover -s tests", yml)
 
+    def test_eudic_slots_v3_hardening(self):
+        import time
+        import eudic_slots as ES
+        captured = {}
+
+        def fake_req(method, url, token, payload=None, timeout=40):
+            captured["payload"] = payload
+            return _Resp(200, "{}")
+
+        with mock.patch.object(ES, "_req", side_effect=fake_req):
+            ok, code = ES._put_state({"v": 1, "slots": []}, "sha0", "tok")
+        self.assertTrue(ok)
+        self.assertEqual(code, 200)
+        self.assertIn("[skip ci]", captured["payload"]["message"])
+
+        # claim() non-409 PUT failure degrades without infinite tight loop
+        put_calls = []
+        with mock.patch.object(ES, "_get_state", return_value=({"v": 1, "slots": []}, "sha1")), \
+             mock.patch.object(ES, "_put_state", side_effect=lambda *a: put_calls.append(1) or (False, 403)), \
+             mock.patch.object(ES.time, "sleep"):
+            self.assertIsNone(ES.claim("htf", "m1", "tok", wait_min=5, ttl=300, poll_s=15))
+        self.assertEqual(len(put_calls), 1)
+
+        # release() 409 retry
+        with mock.patch.object(ES, "_get_state", side_effect=lambda t: (
+            {"v": 1, "slots": [{"slot": 1, "owner": "htf", "acct": "main", "exp": time.time() + 300}]}, "sha"
+        )), \
+             mock.patch.object(ES, "_put_state", side_effect=[(False, 409), (True, 200)]), \
+             mock.patch.object(ES.time, "sleep"):
+            self.assertTrue(ES.release("htf", "h1", "tok", acct="main"))
+
+        # update_exp() anchors TTL with 409 retry
+        with mock.patch.object(ES, "_get_state", side_effect=lambda t: (
+            {"v": 1, "slots": [{"slot": 1, "owner": "htf", "acct": "main", "exp": time.time() + 60}]}, "sha"
+        )), \
+             mock.patch.object(ES, "_put_state", side_effect=[(False, 409), (True, 200)]), \
+             mock.patch.object(ES.time, "sleep"):
+            self.assertTrue(ES.update_exp("htf", "h1", 360, "tok", acct="main"))
+
 
 if __name__ == "__main__":
     unittest.main()
