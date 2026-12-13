@@ -1129,7 +1129,7 @@ def job_sync(force="", dry=False, newest=False):
                 log(f"  ✔ part {i+1}/{len(parts)} create={'OK' if okp else 'FAIL'}")
             if dry:
                 src = ("official 字幕檔" if official else
-                       f"podscripts {len(lines)} 句" if lines else "歐路 AI 字幕（政策）")
+                       f"podscripts {len(lines)} 句" if lines else "平台 AI 字幕（政策）")
                 log(f"  【dry】summary: {len(parts)} parts ｜ subtitle={src}")
                 continue
             full_title = f"{date} {title}".strip()
@@ -1180,14 +1180,14 @@ def job_sync(force="", dry=False, newest=False):
                 ledger_append({"ts": time.strftime("%F %T"), "title": title,
                                "how": "AI字幕" + ("＋高亮" if lrc_ok else "(排程中)"),
                                "parts": len(parts), "desc_len": len(desc)})
-                sub = ("歐路 AI 字幕已生成＋高亮＋導讀" if stage == "highlighted" else
-                       "歐路 AI 字幕排程中（小時任務會自動完成導讀＋高亮）"
+                sub = ("平台 AI 字幕已生成＋高亮＋導讀" if stage == "highlighted" else
+                       "平台 AI 字幕排程中（小時任務會自動完成導讀＋高亮）"
                        if stage == "queued" else
                        "⚠️ 超過 60 分鐘且無官方字幕檔 → 本集無字幕（誠實標注）")
                 ntfy("HTF GA: new episode",
                      f"🆕 新集已同步：《{title[:64]}》\n🎙 字幕：{sub}\n"
                      "🖼 封面：官方圖已套用\n"
-                     "🎧 歐路 App → 聽力 → 頻道「How To Fail With Elizabeth Day」", progress=True)
+                     "🎧 聽力 App → 頻道「How To Fail With Elizabeth Day」", progress=True)
                 time.sleep(3)
                 continue
             if ok_all:
@@ -1207,7 +1207,7 @@ def job_sync(force="", dry=False, newest=False):
                 ntfy("HTF GA: new episode",
                      f"🆕 新集已同步並通過驗收：《{title[:64]}》\n"
                      f"🎙 字幕：{sub}\n🖼 封面：官方圖已套用\n"
-                     "🎧 歐路 App → 聽力 → 頻道「How To Fail With Elizabeth Day」", progress=True)
+                     "🎧 聽力 App → 頻道「How To Fail With Elizabeth Day」", progress=True)
             else:
                 ledger_append({"ts": time.strftime("%F %T"), "title": title,
                                "how": "create-failed"})
