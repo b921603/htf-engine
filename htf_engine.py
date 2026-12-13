@@ -105,7 +105,8 @@ _last_req = [0.0]
 
 
 def req(method, url, *, data=None, files=None, timeout=60, tries=6, auth_check=True):
-    """Rate-gated, WAF-tolerant request. SSL EOF / conn resets → backoff retry."""
+    """Rate-gated, WAF-tolerant request. SSL EOF / conn resets / 429,502,503,504 → backoff retry.
+    Never retries HTTP 500 (uploadprivatemedia is async-create; blind retry creates duplicates)."""
     for i in range(tries):
         wait = _last_req[0] + GAP - time.time()
         if wait > 0:
@@ -119,6 +120,10 @@ def req(method, url, *, data=None, files=None, timeout=60, tries=6, auth_check=T
             if auth_check and r.status_code == 200 and "EudicWebSession" in txt[:4000] \
                     and "uploadprivatemedia" not in url:
                 raise AuthError("redirected to login — cookie expired?")
+            if r.status_code in (429, 502, 503, 504) and i < tries - 1:
+                log(f"  http retry {i}: HTTP {r.status_code} {url.split('/')[-1][:40]}")
+                time.sleep(min(4 + 5 * i, 25))
+                continue
             return r
         except AuthError:
             raise
@@ -128,6 +133,30 @@ def req(method, url, *, data=None, files=None, timeout=60, tries=6, auth_check=T
             log(f"  http retry {i}: {type(e).__name__} {str(e)[:70]}")
             time.sleep(min(4 + 5 * i, 25))
     raise RuntimeError("unreachable")
+
+
+def req_json(method, url, *, data=None, files=None, timeout=60, tries=6, auth_check=True):
+    """JSON API wrapper over req(): retries empty/whitespace body, JSONDecodeError, or non-200."""
+    last_err = None
+    for i in range(tries):
+        try:
+            r = req(method, url, data=data, files=files,
+                    timeout=timeout, tries=1, auth_check=auth_check)
+            body = (r.text or "").strip()
+            if r.status_code != 200:
+                raise RuntimeError(f"HTTP {r.status_code}: {body[:80]}")
+            if not body:
+                raise ValueError("empty response body")
+            return json.loads(body)
+        except AuthError:
+            raise
+        except Exception as e:
+            last_err = e
+            if i == tries - 1:
+                raise
+            log(f"  json retry {i}: {type(e).__name__} {str(e)[:70]}")
+            time.sleep(min(4 + 5 * i, 25))
+    raise last_err or RuntimeError("unreachable")
 
 
 def eudic_upload(kind, filename, payload, mime):
@@ -155,8 +184,7 @@ def eudic_upload(kind, filename, payload, mime):
 
 
 def channel_cid():
-    r = req("GET", f"{EUDIC}/ting/GetPrivateChannels", timeout=45)
-    j = r.json()
+    j = req_json("GET", f"{EUDIC}/ting/GetPrivateChannels", timeout=45)
     chs = j["channelList"]["UploadedChannels"]
     for c in chs:
         if c.get("ItemType") != 7 and CHANNEL_NAME in html.unescape(c["Name"]):
@@ -174,8 +202,7 @@ def specials_cid():
     """Find (or create once) the specials channel; cached per process."""
     if _SP["cid"]:
         return _SP["cid"]
-    chs = (req("GET", f"{EUDIC}/ting/GetPrivateChannels", timeout=45)
-           .json()["channelList"]["UploadedChannels"])
+    chs = req_json("GET", f"{EUDIC}/ting/GetPrivateChannels", timeout=45)["channelList"]["UploadedChannels"]
     for c in chs:
         if c.get("ItemType") != 7 and html.unescape(c["Name"]) == SPECIALS_NAME:
             _SP["cid"] = c["Id"]
@@ -187,8 +214,7 @@ def specials_cid():
             timeout=45)
     log(f"  specials channel create: {r.status_code} {(r.text or '')[:60]}")
     time.sleep(3)
-    for c in (req("GET", f"{EUDIC}/ting/GetPrivateChannels", timeout=45)
-              .json()["channelList"]["UploadedChannels"]):
+    for c in req_json("GET", f"{EUDIC}/ting/GetPrivateChannels", timeout=45)["channelList"]["UploadedChannels"]:
         if c.get("ItemType") != 7 and html.unescape(c["Name"]) == SPECIALS_NAME:
             _SP["cid"] = c["Id"]
             return _SP["cid"]
@@ -327,6 +353,23 @@ try:
     import eudic_slots
 except Exception:
     eudic_slots = None
+
+
+def _create_media_part(data, attempts=6):
+    """Post uploadprivatemedia with AuthError propagation and transient-exception resilience."""
+    for k in range(attempts):
+        try:
+            r = req("POST", f"{EUDIC}/ting/uploadprivatemedia", data=data, timeout=90)
+            if r.status_code == 200 and '"code":200' in (r.text or "").replace(" ", ""):
+                return True
+            log(f"  create try{k}: {r.status_code} {(r.text or '')[:70]}")
+        except AuthError:
+            raise
+        except Exception as ex:
+            log(f"  create try{k} err: {type(ex).__name__} {str(ex)[:70]}")
+        if k < attempts - 1:
+            time.sleep(20 + 15 * k)
+    return False
 
 
 def post_article(cid, mid, title, lrc, desc, thumb_fid, intros="", claim_slot=False):
@@ -1107,14 +1150,7 @@ def job_sync(force="", dry=False, newest=False):
                         sid = None
                 okp = False
                 try:
-                    for k in range(6):
-                        r = req("POST", f"{EUDIC}/ting/uploadprivatemedia", data=data,
-                                timeout=90)
-                        if r.status_code == 200 and '"code":200' in (r.text or "").replace(" ", ""):
-                            okp = True
-                            break
-                        log(f"  create try{k}: {r.status_code} {(r.text or '')[:70]}")
-                        time.sleep(20 + 15 * k)
+                    okp = _create_media_part(data)
                 finally:
                     if sid and not okp and pat:
                         try:
