@@ -151,13 +151,30 @@ class TestHtfPhaseB(unittest.TestCase):
             self.assertIsNone(ES.claim("htf", "m1", "tok", wait_min=5, ttl=300, poll_s=15))
         self.assertEqual(len(put_calls), 1)
 
-        # release() 409 retry
+        # release() 409 retry + sweeps expired zombie slots on write
+        rel_written = []
         with mock.patch.object(ES, "_get_state", side_effect=lambda t: (
-            {"v": 1, "slots": [{"slot": 1, "owner": "htf", "acct": "main", "exp": time.time() + 300}]}, "sha"
+            {"v": 1, "slots": [
+                {"slot": 1, "owner": "htf", "acct": "main", "exp": time.time() + 300},
+                {"slot": 2, "owner": "ob", "acct": "main", "exp": time.time() - 30},
+            ]}, "sha"
         )), \
-             mock.patch.object(ES, "_put_state", side_effect=[(False, 409), (True, 200)]), \
+             mock.patch.object(ES, "_put_state", side_effect=[
+                 (False, 409),
+                 (True, 200),
+             ]), \
              mock.patch.object(ES.time, "sleep"):
             self.assertTrue(ES.release("htf", "h1", "tok", acct="main"))
+
+        with mock.patch.object(ES, "_get_state", return_value=(
+            {"v": 1, "slots": [
+                {"slot": 1, "owner": "htf", "acct": "main", "exp": time.time() + 300},
+                {"slot": 2, "owner": "ob", "acct": "main", "exp": time.time() - 30},
+            ]}, "sha"
+        )), \
+             mock.patch.object(ES, "_put_state", side_effect=lambda st, sha, tok: rel_written.append(json.loads(json.dumps(st))) or (True, 200)):
+            self.assertTrue(ES.release("htf", "h1", "tok", acct="main"))
+        self.assertEqual(rel_written[-1]["slots"], [])
 
         # update_exp() anchors TTL with 409 retry
         with mock.patch.object(ES, "_get_state", side_effect=lambda t: (
