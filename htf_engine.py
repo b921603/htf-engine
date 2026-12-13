@@ -101,7 +101,7 @@ SES.headers.update({"Cookie": _cookie_header(),
 _last_req = [0.0]
 
 
-def req(method, url, *, data=None, files=None, timeout=60, tries=6, auth_check=True):
+def req(method, url, *, data=None, files=None, headers=None, timeout=60, tries=6, auth_check=True):
     """Rate-gated, WAF-tolerant request delegated to shared media_core.
     Never retries HTTP 500 (uploadprivatemedia is async-create; blind retry creates duplicates)."""
     return _MC.req_with_session(
@@ -110,6 +110,7 @@ def req(method, url, *, data=None, files=None, timeout=60, tries=6, auth_check=T
         url,
         data=data,
         files=files,
+        headers=headers,
         timeout=timeout,
         tries=tries,
         auth_check=auth_check,
@@ -122,7 +123,7 @@ def req(method, url, *, data=None, files=None, timeout=60, tries=6, auth_check=T
     )
 
 
-def req_json(method, url, *, data=None, files=None, timeout=60, tries=6, auth_check=True, expect_key=None):
+def req_json(method, url, *, data=None, files=None, headers=None, timeout=60, tries=6, auth_check=True, expect_key=None):
     """JSON API wrapper over req() delegated to shared media_core."""
     return _MC.req_json_with(
         req,
@@ -130,6 +131,7 @@ def req_json(method, url, *, data=None, files=None, timeout=60, tries=6, auth_ch
         url,
         data=data,
         files=files,
+        headers=headers,
         timeout=timeout,
         tries=tries,
         auth_check=auth_check,

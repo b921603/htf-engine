@@ -197,6 +197,19 @@ class TestHtfPhaseB(unittest.TestCase):
             self.assertEqual(NTFY.resolve_lane_url(progress=True), "prog-topic")
             self.assertEqual(NTFY.split_ntfy_url("primary-topic"), ("https://ntfy.sh/", "primary-topic"))
 
+        # End-to-end req_json -> req -> SES.request signature integration (no mocked req)
+        seen_kw = {}
+
+        def fake_ses_req(method, url, **kw):
+            seen_kw.update(kw)
+            return _Resp(200, '{"channelList":{"UploadedChannels":[]}}')
+
+        with mock.patch.object(H.SES, "request", side_effect=fake_ses_req), \
+             mock.patch.object(H.time, "sleep"):
+            out = H.req_json("GET", f"{H.EUDIC}/ting/GetPrivateChannels", headers={"X-Test": "1"}, expect_key="channelList")
+        self.assertIn("channelList", out)
+        self.assertEqual(seen_kw.get("headers"), {"X-Test": "1"})
+
 
 if __name__ == "__main__":
     unittest.main()
