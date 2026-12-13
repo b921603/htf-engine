@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-htf_engine.py — How To Fail → Eudic auto-sync engine (GitHub Actions edition)
+htf_engine.py — How To Fail → listening-library auto-sync engine (GitHub Actions edition)
 =============================================================================
 A compact, dependency-light re-implementation of the battle-tested pipeline
 that has kept the "How To Fail With Elizabeth Day" channel (430+ episodes)
-in sync on eudic (每日英語聽力) since 2026-11.
+in sync on the target listening platform since 2026-11.
 
 Subcommands
   auth       — verify cookie auth, locate the channel
@@ -38,6 +38,8 @@ import time
 import unicodedata
 
 import requests
+import media_core as _MC
+import ntfy as _NTFY
 
 # ─────────────────────────── configuration ───────────────────────────
 EUDIC = "https://my.eudic.net"
@@ -72,19 +74,14 @@ def ntfy(title, body, prio=3, progress=False):
     if not topic:
         log("(ntfy disabled — no topic)")
         return
-    try:
-        requests.post("https://ntfy.sh/", timeout=30, data=json.dumps({
-            "topic": topic, "title": title[:80], "message": body,
-            "priority": prio, "tags": ["robot"]}).encode(),
-            headers={"Content-Type": "application/json"})
+    ok = _NTFY.send((title or "")[:80], body, prio=prio, tags=["robot"],
+                    url=topic, log=log, timeout=30)
+    if ok:
         log(f"→ ntfy[{topic.split('-')[0]}]: {title}")
-    except Exception as e:
-        log(f"ntfy err: {str(e)[:80]}")
 
 
-# ─────────────────────────── eudic HTTP layer ───────────────────────────
-class AuthError(Exception):
-    pass
+# ─────────────────────────── upstream HTTP layer ───────────────────────────
+AuthError = _MC.AuthError
 
 
 def _cookie_header():
@@ -105,64 +102,42 @@ _last_req = [0.0]
 
 
 def req(method, url, *, data=None, files=None, timeout=60, tries=6, auth_check=True):
-    """Rate-gated, WAF-tolerant request. SSL EOF / conn resets / 429,502,503,504 → backoff retry.
+    """Rate-gated, WAF-tolerant request delegated to shared media_core.
     Never retries HTTP 500 (uploadprivatemedia is async-create; blind retry creates duplicates)."""
-    for i in range(tries):
-        wait = _last_req[0] + GAP - time.time()
-        if wait > 0:
-            time.sleep(wait + 0.15)
-        _last_req[0] = time.time()
-        try:
-            r = SES.request(method, url, data=data, files=files, timeout=timeout)
-            if auth_check and r.status_code in (302, 401):
-                raise AuthError(f"HTTP {r.status_code} — cookie expired?")
-            txt = r.text if not files else (r.text or "")
-            if auth_check and r.status_code == 200 and "EudicWebSession" in txt[:4000] \
-                    and "uploadprivatemedia" not in url:
-                raise AuthError("redirected to login — cookie expired?")
-            if r.status_code in (429, 502, 503, 504) and i < tries - 1:
-                log(f"  http retry {i}: HTTP {r.status_code} {url.split('/')[-1][:40]}")
-                time.sleep(min(4 + 5 * i, 25))
-                continue
-            return r
-        except AuthError:
-            raise
-        except Exception as e:
-            if i == tries - 1:
-                raise
-            log(f"  http retry {i}: {type(e).__name__} {str(e)[:70]}")
-            time.sleep(min(4 + 5 * i, 25))
-    raise RuntimeError("unreachable")
+    return _MC.req_with_session(
+        lambda: SES,
+        method,
+        url,
+        data=data,
+        files=files,
+        timeout=timeout,
+        tries=tries,
+        auth_check=auth_check,
+        gap_write=GAP,
+        gap_read=GAP,
+        last_req=_last_req,
+        sleep_fn=time.sleep,
+        log_fn=log,
+        auth_exc_cls=AuthError,
+    )
 
 
 def req_json(method, url, *, data=None, files=None, timeout=60, tries=6, auth_check=True, expect_key=None):
-    """JSON API wrapper over req(): retries empty/whitespace/null body, JSONDecodeError,
-    missing expected key, or non-200."""
-    last_err = None
-    for i in range(tries):
-        try:
-            r = req(method, url, data=data, files=files,
-                    timeout=timeout, tries=1, auth_check=auth_check)
-            body = (r.text or "").strip()
-            if r.status_code != 200:
-                raise RuntimeError(f"HTTP {r.status_code}: {body[:80]}")
-            if not body:
-                raise ValueError("empty response body")
-            res = json.loads(body)
-            if res is None:
-                raise ValueError("null JSON response")
-            if expect_key and (not isinstance(res, dict) or res.get(expect_key) is None):
-                raise ValueError(f"missing JSON key {expect_key!r}: {body[:80]}")
-            return res
-        except AuthError:
-            raise
-        except Exception as e:
-            last_err = e
-            if i == tries - 1:
-                raise
-            log(f"  json retry {i}: {type(e).__name__} {str(e)[:70]}")
-            time.sleep(min(4 + 5 * i, 25))
-    raise last_err or RuntimeError("unreachable")
+    """JSON API wrapper over req() delegated to shared media_core."""
+    return _MC.req_json_with(
+        req,
+        method,
+        url,
+        data=data,
+        files=files,
+        timeout=timeout,
+        tries=tries,
+        auth_check=auth_check,
+        expect_key=expect_key,
+        sleep_fn=time.sleep,
+        log_fn=log,
+        auth_exc_cls=AuthError,
+    )
 
 
 def eudic_upload(kind, filename, payload, mime):
@@ -336,25 +311,8 @@ def get_edit_page(cid, mid):
 
 
 def parse_edit_page(text):
-    out = {}
-    m = re.search(r'class="[^"]*media_name[^"]*"[^>]*value="([^"]*)"', text) or \
-        re.search(r'name="title"[^>]*value="([^"]*)"', text)
-    out["title"] = html.unescape(m.group(1)) if m else ""
-    m = re.search(r'<textarea[^>]*id="media_textarea"[^>]*>(.*?)</textarea>', text, re.S)
-    lrc = m.group(1) if m else ""
-    lrc = lrc.replace("&#xD;", "\r").replace("&#xA;", "\n") \
-             .replace("&#13;", "\r").replace("&#10;", "\n")
-    out["lrc"] = html.unescape(lrc)
-    m = re.search(r'class="[^"]*add_channel_textarea_last[^"]*"[^>]*>(.*?)</textarea>',
-                  text, re.S)
-    out["desc"] = html.unescape(m.group(1)).strip() if m else ""
-    m = re.search(r'class="ueditor_text[^"]*"[^>]*>(.*?)</div>', text, re.S)
-    out["intros"] = m.group(1).strip() if m else ""
-    m = re.search(r'class="[^"]*text_add_img_last[^"]*"[^>]*data-fileid="([^"]*)"', text)
-    if not m:
-        m = re.search(r'data-fileid="([^"]+)"[^>]*class="[^"]*text_add_img_last', text)
-    out["thumb_fid"] = m.group(1) if m else ""
-    return out
+    """Delegated to canonical shared media_core.parse_edit_page (superset keys)."""
+    return _MC.parse_edit_page(text)
 
 
 try:

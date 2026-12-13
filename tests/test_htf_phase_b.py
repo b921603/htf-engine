@@ -184,6 +184,19 @@ class TestHtfPhaseB(unittest.TestCase):
              mock.patch.object(ES.time, "sleep"):
             self.assertTrue(ES.update_exp("htf", "h1", 360, "tok", acct="main"))
 
+    def test_shared_media_core_and_ntfy_delegation(self):
+        import media_core as MC
+        import ntfy as NTFY
+
+        self.assertIs(H._MC, MC)
+        self.assertIs(H._NTFY, NTFY)
+        self.assertFalse(MC.is_processing_box('<div class="dragBox"><a class="rl-title" title="正在处理特辑">正在处理特辑</a></div>'))
+        self.assertTrue(MC.is_processing_box('<div class="dragBox"><span class="badge">正在处理</span></div>'))
+        with mock.patch.dict(os.environ, {"NTFY_TOPIC": "primary-topic", "NTFY_PROGRESS_TOPIC": "prog-topic"}, clear=True):
+            self.assertEqual(NTFY.resolve_lane_url(progress=False), "primary-topic")
+            self.assertEqual(NTFY.resolve_lane_url(progress=True), "prog-topic")
+            self.assertEqual(NTFY.split_ntfy_url("primary-topic"), ("https://ntfy.sh/", "primary-topic"))
+
 
 if __name__ == "__main__":
     unittest.main()

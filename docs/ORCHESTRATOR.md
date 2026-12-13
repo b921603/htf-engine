@@ -2,7 +2,7 @@
 #
 # RESOLVED: the write path works from runners. Root cause of the three early
 # failures was NOT egress throttling per se — it was cubic TCP congestion
-# control collapsing on the lossy Azure→eudic path. Enabling BBR in every
+# control collapsing on the lossy Azure→upstream path. Enabling BBR in every
 # workflow step 1:
 #     sudo modprobe tcp_bbr && sudo sysctl -w net.ipv4.tcp_congestion_control=bbr
 # lifted uploads from ~4 KB/s (12MB never finishing) to 299 KB/s (12MB in 42s).

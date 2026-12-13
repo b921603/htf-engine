@@ -9,7 +9,7 @@
    - GitHub → Settings → Developer settings → Personal access tokens →
      Fine-grained tokens → Generate new token
    - Token name: `htf-deploy`
-   - Repository access: **All repositories**（或先建空 repo `htf-eudic-sync` 後選 Only this repo）
+   - Repository access: **All repositories**（或先建空 repo `htf-engine` 後選 Only this repo）
    - Permissions：
      - Contents: **Read and write**
      - Secrets: **Read and write**
@@ -26,8 +26,8 @@
 
 ## Plan B：全程手動（不想給 token）
 
-1. GitHub 建立新 **public** repo `htf-eudic-sync`（不要加 README）。
-2. 從 agent 提供的 Drive 連結下載 `htf-eudic-sync.zip`，解壓後把全部檔案
+1. GitHub 建立新 repo `htf-engine`（不要加 README）。
+2. 從歸檔下載部署套件，解壓後把全部檔案
    （含 `.github/` 目錄）透過網頁「Upload files」上傳。
 3. Settings → Secrets and variables → Actions → New repository secret：
    - `EUDIC_COOKIE`：agent 會透過 ntfy/Drive 交給你一串 cookie（勿外流）。
@@ -40,7 +40,7 @@
 
 引擎偵測到 cookie 失效會發 ntfy「HTF GA: cookie expired」：
 
-1. 瀏覽器登入 my.eudic.net。
-2. DevTools（F12）→ Network → 重新整理 → 點任一 `my.eudic.net` 請求 →
+1. 瀏覽器登入目標平台 Web 端。
+2. DevTools（F12）→ Network → 重新整理 → 點任一上游 API 請求 →
    Request Headers → 複製整串 `cookie:` 的值。
 3. Plan A：把新 cookie 貼給 agent（更新 secret）；Plan B：自己貼進 repo secret。
