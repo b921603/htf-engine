@@ -1,11 +1,11 @@
 {
  "protocol": "pit-status/1",
  "family": "htf",
- "updated_at": "2026-12-16T04:18:08Z",
+ "updated_at": "2026-12-16T16:05:03Z",
  "mode": "backlog+specials-split",
- "official_total": 416,
- "official_available": 416,
- "completed_eps": 416,
+ "official_total": 417,
+ "official_available": 417,
+ "completed_eps": 417,
  "true_missing": 0,
  "completion": 1.0,
  "status": "complete",
@@ -16,8 +16,8 @@
  "blocked_reason": "official dead links 0 eps (no enclosure, unfixable)",
  "subs": {
   "main": {
-   "total": 363,
-   "done": 363,
+   "total": 364,
+   "done": 364,
    "dead": 0,
    "missing": 0,
    "missing_sample": []
