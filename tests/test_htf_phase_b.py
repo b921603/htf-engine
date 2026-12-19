@@ -210,6 +210,19 @@ class TestHtfPhaseB(unittest.TestCase):
         self.assertIn("channelList", out)
         self.assertEqual(seen_kw.get("headers"), {"X-Test": "1"})
 
+        # ntfy retry contract (3 attempts, 0s/2s/5s backoff, timeout=15s, no retry on 400)
+        sleeps = []
+        seq = iter([NTFY.requests.Timeout("slow"), _Resp(429, "rate"), _Resp(200, "ok")])
+        def fake_post(url, **kw):
+            self.assertEqual(kw.get("timeout"), 15)
+            v = next(seq)
+            if isinstance(v, Exception):
+                raise v
+            return v
+        with mock.patch.object(NTFY.requests, "post", side_effect=fake_post):
+            self.assertTrue(NTFY.send("t", "b", url="https://ntfy.sh/topic", sleep=lambda s: sleeps.append(s)))
+        self.assertEqual(sleeps, [2, 5])
+
 
 if __name__ == "__main__":
     unittest.main()
