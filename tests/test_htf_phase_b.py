@@ -223,6 +223,32 @@ class TestHtfPhaseB(unittest.TestCase):
             self.assertTrue(NTFY.send("t", "b", url="https://ntfy.sh/topic", sleep=lambda s: sleeps.append(s)))
         self.assertEqual(sleeps, [2, 5])
 
+    def test_eudic_upload_compresses_oversized_thumb(self):
+        import io as _io
+        import random as _rnd
+        from PIL import Image
+        import media_core as MC
+
+        rng = _rnd.Random(37)
+        im = Image.frombytes("RGB", (1200, 1200), bytes(rng.getrandbits(8) for _ in range(1200 * 1200 * 3)))
+        buf = _io.BytesIO()
+        im.save(buf, "PNG")
+        big_png = buf.getvalue()
+        self.assertGreater(len(big_png), 2_097_152)
+
+        seen = []
+        with mock.patch.object(
+            H,
+            "req",
+            side_effect=lambda m, u, **k: (seen.append(k["files"]["file"]), _Resp(200, '{"success":true,"fileId":"htf-fid"}'))[1],
+        ):
+            fid = H.eudic_upload("thumb", "ep.png", big_png, "image/png")
+        self.assertEqual(fid, "htf-fid")
+        fname, data, mime = seen[0]
+        self.assertEqual(fname, "ep.jpg")
+        self.assertEqual(mime, "image/jpeg")
+        self.assertLessEqual(len(data), MC.MAX_THUMB_BYTES)
+
 
 if __name__ == "__main__":
     unittest.main()
