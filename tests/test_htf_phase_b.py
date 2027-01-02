@@ -298,6 +298,14 @@ class TestHtfPhaseB(unittest.TestCase):
         self.assertEqual(ES.lease_cap_for("main"), 4)
         self.assertEqual(ES.lease_cap_for("fleet6591"), 5)
 
+    def test_media_core_norm_text_unescapes_html_entities(self):
+        import media_core as MC
+
+        self.assertEqual(MC.norm_text("Sean Carroll&#39;s Mindscape"), MC.norm_text("Sean Carroll's Mindscape"))
+        self.assertNotIn("39", MC.norm_text("Sean Carroll&#39;s"))
+        self.assertEqual(MC.norm_text("A &amp; B &#x27;C&#x27;"), MC.norm_text("A & B 'C'"))
+        self.assertEqual(MC.norm_text(None), "")
+
 
 if __name__ == "__main__":
     unittest.main()
